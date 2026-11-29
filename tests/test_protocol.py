@@ -48,6 +48,18 @@ def test_import_and_metaprogram_contract(candidate):
             p.validate_source(bad, names)
 
 
+@pytest.mark.parametrize("prefix", [
+    "".join(f"lemma helper_{i} : True := True.intro\n" for i in range(900)),
+    "-- " + "α" * 12_000 + "\n",
+])
+def test_large_lean_source_is_validated(candidate, prefix):
+    source = (candidate / "Model.lean").read_text()
+    source = source.replace("def given_count", prefix + "def given_count", 1)
+    assert len(source.encode("utf-8")) > 24_000
+    names = list(p.read_json(candidate / "candidate.json")["conclusions"].values())
+    p.validate_source(source, names)
+
+
 def test_single_final_conclusion_can_leave_supporting_results_intermediate(candidate):
     manifest = p.read_json(candidate / "candidate.json")
     manifest["conclusions"] = {"answer": "prediction_result"}
@@ -148,6 +160,23 @@ def runtime():
     return p.runtime_config(Path(root), None, None)
 
 
+@pytest.fixture(scope="module")
+def checker_runtime():
+    """Real verifier controls need Lean and Docker, not a scientist login."""
+    root = os.environ.get("VCS_TEST_LIBRARY_ROOT")
+    if not root:
+        pytest.skip("set VCS_TEST_LIBRARY_ROOT to run real Docker/Lean controls")
+    import click
+    from vcs_lean import LEAN
+    root = Path(root)
+    assert p.read_json(root / "lake-manifest.json") == p.read_json(p.ROOT / "lake-manifest.json")
+    libraries = sorted(root.glob(".lake/packages/*/.lake/build/lib/lean"))
+    assert libraries
+    return {"agent": "codex", "lean": str(Path(LEAN).parent.parent),
+            "libraries": [str(path) for path in libraries],
+            "click": str(Path(click.__file__).parent)}
+
+
 def test_real_docker_isolation(runtime, tmp_path):
     outside = tmp_path / "outside-marker"
     outside.write_text("HOST PRIVATE MARKER")
@@ -184,11 +213,15 @@ def test_real_docker_isolation(runtime, tmp_path):
     assert result.returncode == 0 and "--listen" in result.stdout, result.stderr
 
 
-@pytest.mark.parametrize("kind,expected", [("valid", "proved"), ("single", "proved"), ("invalid", "not_proved"), ("axiom", "proved_if"), ("sorry", "proved_if")])
-def test_real_lean_controls(runtime, candidate, kind, expected):
+@pytest.mark.parametrize("kind,expected", [("valid", "proved"), ("large", "proved"), ("single", "proved"), ("invalid", "not_proved"), ("axiom", "proved_if"), ("sorry", "proved_if")])
+def test_real_lean_controls(checker_runtime, candidate, kind, expected):
     source = candidate / "Model.lean"
     s = source.read_text()
-    if kind == "single":
+    if kind == "large":
+        helpers = "".join(f"lemma helper_{i} : True := True.intro\n" for i in range(900))
+        s = s.replace("def given_count", helpers + "def given_count", 1)
+        assert len(s.encode("utf-8")) > 24_000
+    elif kind == "single":
         manifest = p.read_json(candidate / "candidate.json")
         manifest["conclusions"] = {"answer": "prediction_result"}
         p.write_json(candidate / "candidate.json", manifest)
@@ -199,7 +232,7 @@ def test_real_lean_controls(runtime, candidate, kind, expected):
     elif kind == "sorry":
         s = s.replace("theorem prediction_result : 2 = 2 := rfl", "theorem prediction_result : 2 = 3 := by sorry")
     source.write_text(s)
-    cmd = p.docker_base(runtime, candidate) + [p.IMAGE, "python", "/harness/src/vcs_protocol.py", "tool", "check", "--manifest", "/work/candidate.json", "--out", "/work/verification"]
+    cmd = p.docker_base(checker_runtime, candidate) + [p.IMAGE, "python", "/harness/src/vcs_protocol.py", "tool", "check", "--manifest", "/work/candidate.json", "--out", "/work/verification"]
     result = p.run_container(cmd, capture_output=True, text=True, timeout=3000)
     verdict = p.read_json(candidate / "verification/verdict.json")
     assert verdict["verdict"] == expected, result.stdout + result.stderr

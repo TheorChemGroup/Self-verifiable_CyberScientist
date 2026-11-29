@@ -20,6 +20,6 @@
 
 The scientist's filesystem contains its own work and the selected read-only tools and inputs. Host global instructions, other runs and repository contents are excluded. The native subscription credential file is mounted read-only for client authentication and excluded from scientific evidence. Network access supports the provider client and literature research. API-key fallback and additional scientist agents are disabled.
 
-The supported Lean interface uses a single file with explicit Mathlib imports and a proof body of at most 24,000 UTF-8 bytes. Final conclusion declarations have their binders after the colon. Executable metaprogramming, custom syntax, namespaces, native_decide, IO and unsafe code are restricted; supported Mathlib tactics remain available. The checker reports unsupported constructs as errors.
+The supported Lean interface uses a single file with explicit Mathlib imports. Final conclusion declarations have their binders after the colon. Executable metaprogramming, custom syntax, namespaces, native_decide, IO and unsafe code are restricted; supported Mathlib tactics remain available. The checker reports unsupported constructs as errors.
 
 The optional vcs-matrix command queues exactly three questions with both native clients, using frozen common inputs and independent workspaces. It stops each run at its input or review checkpoint. It never supplies answers, makes human decisions or resumes a run automatically. See [README.md](README.md) for commands, prerequisites and resource limits.

@@ -108,7 +108,7 @@ The host freezes each submission and verifies it in a separate container without
 
 The verdict proved indicates a completed proof under the declared premises. Added axioms or sorry produce proved_if, including unused additions; human acceptance retains that condition. Errors, missing outputs and timeouts do not establish a result. Raw native-client traces, checker responses, external inputs and human decisions remain under host-managed control/.
 
-The Lean interface accepts one proof file, explicit Mathlib imports and a body of at most 24,000 UTF-8 bytes. Final declarations use theorem name : statement := proof, with binders after the colon. Executable metaprogramming, custom syntax, namespaces, native_decide, IO and unsafe code are restricted; supported Mathlib tactics remain available.
+The Lean interface accepts one proof file with explicit Mathlib imports. Final declarations use theorem name : statement := proof, with binders after the colon. Executable metaprogramming, custom syntax, namespaces, native_decide, IO and unsafe code are restricted; supported Mathlib tactics remain available.
 
 The scientist timeout is two hours per cycle and independent checking has a 3,000-second timeout. Failed checks or incomplete submissions can return feedback for up to three cycles per start or resume invocation. Claude Code has an 80-turn limit. Client failures stop for intervention.
 

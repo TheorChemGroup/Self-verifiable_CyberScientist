@@ -43,8 +43,8 @@ def strip_comments(source):
 
 
 def validate(source, required):
-    if not isinstance(source, str) or not 0 < len(source.encode()) <= 24000:
-        raise ValueError("Lean body must contain at most 24000 UTF-8 bytes")
+    if not isinstance(source, str) or not source:
+        raise ValueError("Lean body must be a nonempty string")
     code = strip_comments(source)
     if '"' in code:
         raise ValueError("Put prose in comments; executable strings are outside this contract")
