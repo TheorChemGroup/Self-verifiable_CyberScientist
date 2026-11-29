@@ -112,6 +112,16 @@ The Lean interface accepts one proof file with explicit Mathlib imports. Final d
 
 The scientist timeout is two hours per cycle and independent checking has a 3,000-second timeout. Failed checks or incomplete submissions can return feedback for up to three cycles per start or resume invocation. Claude Code has an 80-turn limit. Client failures stop for intervention.
 
+## Development session exports
+
+Export a calendar day from native Claude Code or Codex JSONL session recordings:
+
+~~~sh
+uv run vcs-session-export --source session.jsonl --date 2026-11-01 --timezone Europe/Moscow --output /tmp/session-transcripts
+~~~
+
+Repeat `--source` for additional sessions. The output includes JSON, Markdown and an offline HTML index. Messages, source edits, tool calls and results retain their recorded order; streaming copies are deduplicated. The date uses the specified timezone. Internal reasoning and client telemetry are omitted, and credential values are redacted. This command writes local files and does not publish them.
+
 ## Tests
 
 The controls use mock candidates and do not run scientist inference:

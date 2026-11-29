@@ -30,6 +30,19 @@ def test_codex_updates_one_call_and_keeps_result_at_completion(tmp_path):
     assert result[2]["source_line"] == 4
 
 
+def test_native_custom_tool_calls_keep_the_edit_and_result(tmp_path):
+    patch = "*** Begin Patch\n*** Update File: checker.py\n+example\n*** End Patch"
+    rows = [
+        {"type": "response_item", "payload": {"type": "custom_tool_call", "call_id": "edit", "name": "apply_patch", "input": patch}},
+        {"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "edit", "output": "Applied"}},
+    ]
+    events = parse_trace(trace(tmp_path, rows))
+    assert [e["type"] for e in events] == ["tool_call", "tool_result"]
+    assert events[0]["input"] == patch
+    assert events[0]["call_id"] == events[1]["call_id"]
+    assert events[1]["content"] == "Applied"
+
+
 def test_claude_message_snapshots_tool_ids_and_private_reasoning(tmp_path):
     rows = [
         {"type": "system", "session_id": "private-session", "account": "private@example.com"},

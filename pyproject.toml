@@ -13,6 +13,7 @@ dev = ["pytest>=8,<9"]
 vcs-protocol = "vcs_protocol:main"
 vcs-matrix = "vcs_matrix:main"
 vcs-trace-export = "vcs_trace_export:main"
+vcs-session-export = "vcs_session_export:main"
 
 [build-system]
 requires = ["hatchling"]

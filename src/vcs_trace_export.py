@@ -157,7 +157,11 @@ def parse_trace(path: Path, label: str | None = None, format: str | None = None)
                     except json.JSONDecodeError:
                         pass
                 call(line_no, payload["call_id"], payload.get("name", "tool"), arguments, timestamp)
+            elif ptype == "custom_tool_call":
+                call(line_no, payload["call_id"], payload.get("name", "tool"), payload.get("input", ""), timestamp)
             elif ptype == "function_call_output":
+                result(line_no, payload["call_id"], payload.get("output", ""), timestamp)
+            elif ptype == "custom_tool_call_output":
                 result(line_no, payload["call_id"], payload.get("output", ""), timestamp)
             elif ptype == "message" and payload.get("channel") != "analysis":
                 for block in payload.get("content", []):
