@@ -142,4 +142,4 @@ The project is licensed under the [MIT license](LICENSE.md).
 
 ## Private Telegram interface
 
-Run `vcs-telegram --config PATH` for a single operator's private Telegram bot. See the [Telegram commands and review flow](docs/telegram-adapter.md). The [example configuration](deploy/telegram.example.json) and [user service](deploy/vcs-telegram.service) give the deployment settings.
+Run `vcs-telegram --config PATH` for a single operator's private Telegram bot. See the [installation instructions](docs/telegram-installation.md) and [Telegram commands and review flow](docs/telegram-adapter.md). The [example configuration](deploy/telegram.example.json) and [user service](deploy/vcs-telegram.service) give the deployment settings.
