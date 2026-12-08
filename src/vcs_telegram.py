@@ -492,9 +492,11 @@ class Adapter:
         if delivery is None or delivery["binding"] != status["attempt"]["binding"]:
             return self._reply("Use /files to inspect the current packet before reviewing it.")
         reply = message.get("reply_to_message")
-        if (message["message_id"] <= max(delivery["messages"])
-                or (reply is not None and reply.get("message_id") not in delivery["messages"])):
-            return self._reply("This decision predates the current delivery or refers to another message. Review the current packet.")
+        first_delivery = min(delivery["messages"])
+        last_delivery = max(delivery["messages"])
+        if (message["message_id"] <= last_delivery
+                or (reply is not None and reply.get("message_id", 0) < first_delivery)):
+            return self._reply("Send your decision after the current packet arrives. If replying to a message, choose one from the current delivery or later.")
         reason = args.strip()
         if command == "/reject" and not reason:
             return self._reply("Use /reject <feedback> with the scientific issue to revise.")

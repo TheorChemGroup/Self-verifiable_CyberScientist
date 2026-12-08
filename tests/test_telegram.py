@@ -180,6 +180,21 @@ def test_partial_files_and_old_message_cannot_arm_review(setup):
     assert protocol.load_state(run)["status"] == "accepted"
 
 
+@pytest.mark.parametrize("followup", ["/status", "/help"])
+def test_review_can_reply_to_a_message_newer_than_packet_delivery(setup, followup):
+    app, run = begin(setup)
+    attempt = put_attempt(run)
+    checkpoint(run, "awaiting_review", [attempt])
+    transport = setup[1]
+    app.handle(update(2, "/files"))
+    app.handle(update(3, followup))
+    followup_message_id = len(transport.messages) + len(transport.files)
+    app.handle(update(4, "/accept", reply_to_message={"message_id": followup_message_id}))
+    assert protocol.load_state(run)["status"] == "accepted"
+    decision = protocol.read_json(run / attempt["path"] / "decision.json")
+    assert decision["binding"] == attempt["binding"]
+
+
 def test_real_responses_provenance_and_delivery_failure_are_restart_safe(setup):
     app, run = begin(setup)
     checkpoint(run, "awaiting_input")
