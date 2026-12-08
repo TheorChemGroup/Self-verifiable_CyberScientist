@@ -139,3 +139,7 @@ VCS_TEST_LIBRARY_ROOT=/path/to/pinned-cache-checkout VCS_TEST_CLAUDE=1 uv run py
 These controls exercise filesystem isolation, native client version and authentication metadata, prompt transport, proof acceptance and rejection, conditional axioms, extraction identity and review bindings.
 
 The project is licensed under the [MIT license](LICENSE.md).
+
+## Private Telegram interface
+
+Run `vcs-telegram --config PATH` for a single operator's private Telegram bot. See the [Telegram commands and review flow](docs/telegram-adapter.md). The [example configuration](deploy/telegram.example.json) and [user service](deploy/vcs-telegram.service) give the deployment settings.

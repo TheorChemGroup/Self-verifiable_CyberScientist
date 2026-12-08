@@ -1,0 +1,9 @@
+{
+  "owner_id": 123456789,
+  "token_file": "bot-token",
+  "state_dir": "~/.local/state/vcs-telegram",
+  "run_root": "~/.local/share/vcs-telegram/runs",
+  "library_root": "/path/to/pinned-cache-checkout",
+  "codex_binary": "/path/to/codex",
+  "claude_binary": "/path/to/claude"
+}
