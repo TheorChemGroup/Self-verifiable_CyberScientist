@@ -250,11 +250,19 @@ class Adapter:
         self._save()
         if not admitted:
             return
+        parts = message["text"].split(maxsplit=1)
+        is_start = bool(parts) and parts[0].lower() == "/start"
+        if is_start:
+            LOG.info("Telegram /start received (message_id=%s)", message["message_id"])
         try:
             try:
-                self._dispatch(message)
+                reply_ids = self._dispatch(message)
             except CommandError as exc:
                 self._reply(str(exc))
+            else:
+                if is_start:
+                    LOG.info("Telegram /start delivered (message_id=%s, reply_message_ids=%s)",
+                             message["message_id"], reply_ids)
         except TransportError as exc:
             LOG.warning("Reply to update %s failed: %s", update_id, exc)
         self.state["processing"] = None

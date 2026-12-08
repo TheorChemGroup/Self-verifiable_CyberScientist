@@ -110,6 +110,28 @@ def checkpoint(run, status, attempts=()):
     protocol.write_json(run / "control/state.json", {"status": status, "attempts": list(attempts), "responses": []})
 
 
+def test_start_journal_receipts_are_owner_only_and_confirm_delivery(setup, caplog):
+    app = adapter(setup)
+    transport = setup[1]
+    caplog.set_level("INFO", logger="vcs_telegram")
+    app.handle(update(1, "/start unauthorized-marker", sender=12))
+    app.handle(update(2, "/start group-marker", kind="supergroup"))
+    app.handle(update(3, "/help help-marker"))
+    assert caplog.messages == []
+
+    app.handle(update(4, "/start private-marker"))
+    reply_id = transport.last_message_id
+    assert caplog.messages == [
+        "Telegram /start received (message_id=400)",
+        f"Telegram /start delivered (message_id=400, reply_message_ids=[{reply_id}])",
+    ]
+    caplog.clear()
+    transport.failed = True
+    app.handle(update(5, "/start failed-marker"))
+    assert caplog.messages == ["Telegram /start received (message_id=500)",
+                               "Reply to update 5 failed: sendMessage failed"]
+
+
 def test_filters_and_submits_fixed_argv(setup):
     config, transport, launcher, command = setup
     app = adapter(setup)
