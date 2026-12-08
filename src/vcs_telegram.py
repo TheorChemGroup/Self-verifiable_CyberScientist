@@ -193,12 +193,26 @@ class Adapter:
             "last_update": None, "last_update_time": 0, "processing": None,
             "selected": None, "runs": {}, "delivered": {}, "pending_notices": [],
         }
+        review_messages = self.state.setdefault("review_messages", {})
+        for run_id, delivery in self.state["delivered"].items():
+            for message_id in delivery["messages"]:
+                review_messages.setdefault(str(message_id), run_id)
 
     def _save(self):
         write_json(self.state_path, self.state)
 
-    def _reply(self, text):
-        return [self.transport.send_text(self.config.owner_id, chunk) for chunk in text_chunks(text)]
+    def _reply(self, text, *, review_run=None):
+        messages = []
+        for chunk in text_chunks(text):
+            message_id = self.transport.send_text(self.config.owner_id, chunk)
+            if review_run is not None:
+                self._record_review_message(review_run, message_id)
+            messages.append(message_id)
+        return messages
+
+    def _record_review_message(self, run_id, message_id):
+        self.state["review_messages"][str(message_id)] = run_id
+        self._save()
 
     def _operator_message(self, message):
         if not isinstance(message, dict) or not isinstance(message.get("text"), str):
@@ -477,11 +491,13 @@ class Adapter:
         ):
             if items:
                 lines.append(heading + "\n" + "\n".join(f"• {item}" for item in items))
-        messages = self._reply("\n\n".join(lines))
+        messages = self._reply("\n\n".join(lines), review_run=run_id)
         for name, data in documents:
-            messages.append(self.transport.send_document(self.config.owner_id, name, data))
+            message_id = self.transport.send_document(self.config.owner_id, name, data)
+            self._record_review_message(run_id, message_id)
+            messages.append(message_id)
         if status["status"] == "awaiting_review":
-            messages.extend(self._reply("After inspecting the files, use /accept or /reject <feedback>."))
+            messages.extend(self._reply("After inspecting the files, use /accept or /reject <feedback>.", review_run=run_id))
             self.state["delivered"][run_id] = {"binding": binding, "messages": messages}
             self._save()
 
@@ -492,11 +508,15 @@ class Adapter:
         if delivery is None or delivery["binding"] != status["attempt"]["binding"]:
             return self._reply("Use /files to inspect the current packet before reviewing it.")
         reply = message.get("reply_to_message")
+        reply_id = reply.get("message_id", 0) if reply is not None else None
         first_delivery = min(delivery["messages"])
         last_delivery = max(delivery["messages"])
         if (message["message_id"] <= last_delivery
-                or (reply is not None and reply.get("message_id", 0) < first_delivery)):
+                or (reply_id is not None and reply_id < first_delivery)):
             return self._reply("Send your decision after the current packet arrives. If replying to a message, choose one from the current delivery or later.")
+        reply_run = self.state["review_messages"].get(str(reply_id))
+        if reply_run is not None and reply_run != run_id:
+            return self._reply("That review message belongs to another run. Select its run or review the selected run's packet.")
         reason = args.strip()
         if command == "/reject" and not reason:
             return self._reply("Use /reject <feedback> with the scientific issue to revise.")

@@ -28,6 +28,7 @@ class Transport:
     def __init__(self):
         self.messages = []
         self.files = {}
+        self.last_message_id = 0
         self.failed = False
         self.fail_document = None
 
@@ -39,14 +40,16 @@ class Transport:
         if self.failed:
             raise TransportError("sendMessage failed")
         self.messages.append(text)
-        return len(self.messages) + len(self.files)
+        self.last_message_id += 1
+        return self.last_message_id
 
     def send_document(self, chat, name, data):
         assert chat == OWNER
         if name == self.fail_document:
             raise TransportError("sendDocument failed")
         self.files[name] = data
-        return len(self.messages) + len(self.files)
+        self.last_message_id += 1
+        return self.last_message_id
 
 
 class Launcher:
@@ -77,9 +80,9 @@ def adapter(setup):
     return Adapter(config, transport, launcher, command)
 
 
-def begin(setup):
+def begin(setup, update_id=1):
     app = adapter(setup)
-    app.handle(update(1, "/new codex synthetic question"))
+    app.handle(update(update_id, "/new codex synthetic question"))
     run_id, _ = setup[2].calls[-1]
     setup[2].active_runs.clear()
     run = setup[0].run_root / run_id
@@ -188,11 +191,37 @@ def test_review_can_reply_to_a_message_newer_than_packet_delivery(setup, followu
     transport = setup[1]
     app.handle(update(2, "/files"))
     app.handle(update(3, followup))
-    followup_message_id = len(transport.messages) + len(transport.files)
+    followup_message_id = transport.last_message_id
     app.handle(update(4, "/accept", reply_to_message={"message_id": followup_message_id}))
     assert protocol.load_state(run)["status"] == "accepted"
     decision = protocol.read_json(run / attempt["path"] / "decision.json")
     assert decision["binding"] == attempt["binding"]
+
+
+@pytest.mark.parametrize("other_reviewed", [False, True])
+def test_review_reply_to_another_runs_packet_is_rejected_after_restart(setup, other_reviewed):
+    app, first = begin(setup)
+    first_attempt = put_attempt(first)
+    checkpoint(first, "awaiting_review", [first_attempt])
+    app.handle(update(2, "/files"))
+    app, other = begin(setup, update_id=3)
+    other_attempt = put_attempt(other)
+    checkpoint(other, "awaiting_review", [other_attempt])
+    app.handle(update(4, "/files"))
+    other_prompt = {"message_id": setup[1].last_message_id}
+    if other_reviewed:
+        app.handle(update(5, "/accept", reply_to_message=other_prompt))
+        assert protocol.load_state(other)["status"] == "accepted"
+
+    app = adapter(setup)
+    app.handle(update(6, f"/use {first.name}"))
+    app.handle(update(7, "/accept", reply_to_message=other_prompt))
+    assert protocol.load_state(first)["status"] == "awaiting_review"
+    assert "belongs to another run" in setup[1].messages[-1]
+    app.handle(update(8, "/status"))
+    app.handle(update(9, "/accept", reply_to_message={"message_id": setup[1].last_message_id}))
+    decision = protocol.read_json(first / first_attempt["path"] / "decision.json")
+    assert decision["binding"] == first_attempt["binding"]
 
 
 def test_real_responses_provenance_and_delivery_failure_are_restart_safe(setup):
