@@ -32,6 +32,7 @@ HELP = """/new codex <question> or /new claude <question> — start a task
 REVIEW_FILES = ("report.txt", "Model.lean", "verification/extracted.lean")
 RESUMABLE = {"rejected", "input_received", "check_failed", "scientist_failed", "incomplete"}
 REQUEST_ID = re.compile(r"[0-9a-f]{32}")
+REQUEST_KINDS = {"literature", "calculation", "experiment", "clarification"}
 # Telegram may reset the update sequence after a week without updates. Its queue
 # retains updates for at most 24 hours, so an old offset can safely be dropped.
 OFFSET_EXPIRY = 6 * 24 * 60 * 60
@@ -264,10 +265,53 @@ class Adapter:
         run = self.config.run_root / run_id
         if not (run / "control/state.json").is_file():
             return {"status": "no checkpoint recorded"}
-        result = json.loads(self._cli("status", str(run)))
+        try:
+            result = json.loads(self._cli("status", str(run)))
+        except ValueError:
+            raise CommandError("The protocol returned an unreadable checkpoint. Check the host record.") from None
+        if not isinstance(result, dict) or not isinstance(result.get("status"), str):
+            raise CommandError("The protocol returned an unreadable checkpoint. Check the host record.")
+        requests = result.get("requests", [])
+        if not isinstance(requests, list):
+            raise CommandError("The protocol returned unreadable requests. Check the run's work/requests directory on the host.")
+        result["requests"], result["malformed_requests"] = self._validate_requests(run, requests)
         if result["status"] == "running":
             result["status"] = "scientist stopped before recording a checkpoint"
         return result
+
+    @staticmethod
+    def _validate_requests(run, requests):
+        valid, malformed = [], []
+        seen_ids = set()
+        for item in requests:
+            if not isinstance(item, dict):
+                malformed.append("Expected a request object.")
+                continue
+            request_id, kind, question = (item.get(key) for key in ("id", "kind", "question"))
+            problems = []
+            if not isinstance(request_id, str) or not REQUEST_ID.fullmatch(request_id):
+                problems.append("missing or invalid request ID")
+            elif request_id in seen_ids:
+                problems.append("duplicate request ID")
+            else:
+                try:
+                    source = inside(run / "work", f"requests/{request_id}.json")
+                    matches = json.loads(source.read_bytes()) == item
+                except (OSError, ValueError):
+                    matches = False
+                if not matches:
+                    problems.append("request ID does not match its pending file")
+            if not isinstance(kind, str) or kind not in REQUEST_KINDS:
+                problems.append("missing or invalid request kind")
+            if not isinstance(question, str) or not question.strip():
+                problems.append("missing or invalid question")
+            if problems:
+                detail = ", ".join(problems)
+                malformed.append(f"{question}\n{detail}" if isinstance(question, str) and question.strip() else detail)
+            else:
+                valid.append(item)
+                seen_ids.add(request_id)
+        return valid, malformed
 
     def _dispatch(self, message):
         parts = message["text"].split(maxsplit=1)
@@ -350,13 +394,23 @@ class Adapter:
         lines = [f"{run_id} — {checkpoint.replace('_', ' ')}"]
         if notice and run_id != self.state["selected"]:
             lines.append(f"Use /use {run_id} to select this run.")
+        if checkpoint in {"no checkpoint recorded", "scientist stopped before recording a checkpoint"}:
+            journal = f"journalctl --user -u {Systemd.unit(run_id)}"
+            lines.append(f"Inspect the run service on the host\n{journal}")
+            if checkpoint == "no checkpoint recorded":
+                lines.append("There is no resumable checkpoint. Fix the launch problem, then start a fresh run with /new.")
+            else:
+                lines.append("Inspect the recorded run and its control directory on the host before taking further action. /resume is unavailable at this checkpoint.")
         if status.get("failure_kind") in {"authentication", "quota"}:
             lines.append(f"Native client reported {status['failure_kind']} failure.")
         if checkpoint == "awaiting_review":
             lines.append("Use /files to inspect the review packet before deciding.")
         for item in status.get("requests", []):
             lines.append(f"{item['id']} ({item['kind']})\n{item['question']}")
-        if checkpoint == "awaiting_input":
+        if status.get("malformed_requests"):
+            lines.append("Malformed scientific requests need repair in the run's work/requests directory on the host.\n"
+                         + "\n\n".join(status["malformed_requests"]))
+        if checkpoint == "awaiting_input" and status.get("requests"):
             lines.append("Use /answer <request-id> <source> and put the answer on the next line.")
         if checkpoint in RESUMABLE:
             lines.append("Use /resume when ready for the next cycle.")
@@ -402,14 +456,24 @@ class Adapter:
         except (OSError, ValueError, KeyError):
             raise CommandError("Could not load a complete, unchanged review packet. Check /status and the host record.") from None
         verdict = {"proved": "Lean checks passed", "proved_if": "Lean checks passed with assumptions or gaps"}
+        result = "No completed proof verdict"
+        if verification.get("check_complete") is True:
+            result = verdict.get(verification.get("verdict"), result)
         lines = [f"Review packet for {run_id}, {attempt.name}.",
-                 verdict.get(verification.get("verdict"), "No completed proof verdict"),
+                 result,
                  f"Proof scope\n{candidate['proof_scope']}"]
+        additions = []
+        for item in verification.get("added_assumptions", []):
+            label = f"Gap in {item['in']}" if item["kind"] == "gap" else f"Axiom {item['name']}"
+            use = "used" if item["used"] else "unused"
+            additions.append(f"{label} ({use})\n{item['statement']}")
         for heading, items in (
             ("Supplied facts", candidate["user_facts"]),
             ("Model choices", candidate["model_choices"]),
             ("Sources", candidate["sources"]),
             ("Conclusions", [f"{label} ({name})" for label, name in candidate["conclusions"].items()]),
+            ("Verifier's added assumptions and gaps", additions),
+            ("Conditional dependencies", verification.get("conditional_on", [])),
         ):
             if items:
                 lines.append(heading + "\n" + "\n".join(f"• {item}" for item in items))

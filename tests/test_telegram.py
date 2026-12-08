@@ -416,3 +416,76 @@ def test_job_completion_notifies_only_once_after_restart(setup, status):
     adapter(setup).poll_once()
     assert len(transport.messages) == 2
     assert len(launcher.calls) == 1
+
+
+def test_invalid_scientific_requests_do_not_block_polling_or_valid_answers(setup, monkeypatch):
+    app, run = begin(setup)
+    checkpoint(run, "awaiting_input")
+    requests = run / "work/requests"
+    requests.mkdir()
+    protocol.write_json(requests / "draft.json", {"question": "Measure temperature"})
+    protocol.write_json(requests / "invalid-id.json", {"id": "invalid-id", "kind": "experiment", "question": "Measure salinity"})
+    protocol.write_json(requests / "misnamed.json", {"id": OTHER, "kind": "experiment", "question": "Measure conductivity"})
+    protocol.write_json(requests / "scalar.json", None)
+    protocol.write_json(requests / (REQUEST + ".json"), {"id": REQUEST, "kind": "experiment", "question": "Measure pH"})
+    transport = setup[1]
+    app.handle(update(2, "/new claude another run"))
+    other = setup[2].calls[-1][0]
+    monkeypatch.setattr(transport, "get_updates", lambda _: [update(3, "/status")])
+    adapter(setup).poll_once()
+    messages = "\n".join(transport.messages)
+    assert "Measure temperature" in messages and "Measure salinity" in messages
+    assert "Measure conductivity" in messages and "does not match its pending file" in messages
+    assert OTHER not in messages
+    assert "malformed" in messages.lower() and "work/requests" in messages
+    assert REQUEST in messages and "Measure pH" in messages
+    assert other in transport.messages[-1] and "running" in transport.messages[-1]
+    monkeypatch.setattr(transport, "get_updates", lambda _: [update(4, f"/use {run.name}"),
+                        update(5, f"/answer {REQUEST} instrument log\nMeasured pH 7.")])
+    adapter(setup).poll_once()
+    assert [entry["id"] for entry in protocol.load_state(run)["responses"]] == [REQUEST]
+    assert protocol.load_state(run)["status"] == "awaiting_input"
+    assert len(setup[2].calls) == 2
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_conditional_review_explains_the_independent_audit(setup, complete):
+    app, run = begin(setup)
+    attempt = put_attempt(run)
+    path = run / attempt["path"]
+    used_statement = "Complete gap statement " + "α" * 4500
+    protocol.write_json(path / "packet.json", {"verification": {
+        "verdict": "proved_if", "reviewable": complete, "check_complete": complete,
+        "added_assumptions": [
+            {"kind": "gap", "in": "forecast", "used": True, "statement": used_statement},
+            {"kind": "axiom", "name": "unused_fact", "used": False, "statement": "B (n + 1)"},
+        ],
+        "conditional_on": ["sorryAx", "extra_dependency"],
+    }})
+    attempt["binding"] = protocol.content_binding(path)
+    checkpoint(run, "awaiting_review" if complete else "check_failed", [attempt])
+    start = len(setup[1].messages)
+    app.handle(update(2, "/files"))
+    text = "".join(setup[1].messages[start:])
+    assert ("Lean checks passed" in text) == complete
+    assert "Gap in forecast (used)" in text and used_statement in text
+    assert "Axiom unused_fact (unused)" in text and "B (n + 1)" in text
+    assert "Conditional dependencies" in text and "sorryAx" in text and "extra_dependency" in text
+    assert attempt["binding"] not in text
+    assert set(setup[1].files) == {"report.txt", "Model.lean", "extracted.lean"}
+
+
+@pytest.mark.parametrize("has_state", [False, True])
+def test_stopped_launch_gives_per_run_recovery(setup, has_state):
+    app, run = begin(setup)
+    if has_state:
+        checkpoint(run, "running")
+    app.poll_once()
+    notice = setup[1].messages[-1]
+    assert f"journalctl --user -u vcs-telegram-run-{run.name}.service" in notice
+    if has_state:
+        assert "/resume is unavailable" in notice and "control directory" in notice
+    else:
+        assert "no resumable checkpoint" in notice and "fresh run with /new" in notice
+    app.handle(update(2, "/resume"))
+    assert len(setup[2].calls) == 1
